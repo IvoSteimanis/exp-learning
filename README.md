@@ -1,6 +1,8 @@
 # Replication Package
 
-## Can experiential learning enhance perceived behavioral control for climate adaptation? Experimental evidence from rural Namibia
+## Can experiential learning support behavioral drivers of locally led climate action? Evidence from rural Namibia
+
+*Preliminary title of the manuscript under submission; the title may change before publication.*
 
 **Authors**: Franziska Auch<sup>1</sup>, Thomas Falk<sup>2,+</sup>, Ivo Steimanis<sup>3</sup>, Meed Mbidzo<sup>4</sup>, Bjorn Vollan<sup>3,+</sup>
 
@@ -20,7 +22,7 @@
 
 ## Overview
 
-This repository contains the data, code, and materials to replicate all tables and figures reported in the paper and appendix. The study uses a lab-in-the-field experiment with 290 villagers across 26 villages in the Zambezi region of northern Namibia to examine whether experiential learning enhance perceived behavioral control for climate adaptation.
+This repository contains the data and code to replicate all script-generated tables and figures in the paper and its appendix. The study is a lab-in-the-field experiment with 290 villagers in 26 villages in the Zambezi region of northern Namibia. It examines whether an experiential learning game and a participatory workshop strengthen self-efficacy, intergenerational norms and interest in information for locally led climate action.
 
 ---
 
@@ -28,55 +30,62 @@ This repository contains the data, code, and materials to replicate all tables a
 
 ```
 .
-├── README.md				# This file
-├── LICENSE.txt				# CC-BY 4.0 License
-├── run.do				# Master script (start here)
+├── README.md                     # This file
+├── LICENSE.txt                   # CC-BY 4.0 License
+├── run.do                        # Master script (start here)
 │
-├── data/                        	# Raw experimental data
-│   ├── survey_general.dta      	# Raw general individual survey data
-│   ├── survey_outcome.dta       	# Raw outcome variable survey data
-│   └── survey_followup.dta     	# Raw outcome variable follow-up data
+├── data/                         # Anonymized survey data (input)
+│   ├── survey_general.dta        # General individual survey
+│   ├── survey_outcome.dta        # Outcome survey, workshop day
+│   └── survey_followup.dta       # Outcome survey, 8-month telephone follow-up
 │
-├── packages/				# Bundled Stata ado-files (version-locked)
+├── packages/                     # Bundled Stata ado-files (version-locked)
 │
 ├── processed/
-│   └── survey_explearning.dta		# Cleaned analysis-ready datasets
+│   └── survey_explearning.dta    # Analysis dataset (created by 01_clean.do)
 │
-├── scripts/                    	# Analysis scripts
-│   ├── 01_clean.do             	# Data merging, cleaning and generation
-│   ├── 02_analysis.do         		# Main analysis (figures & tables)
-│   └── logs/               		# Log-files for scripts
+├── scripts/
+│   ├── 01_clean.do               # Merging, cleaning, variable construction
+│   ├── 02_analysis.do            # All estimates and appendix tables
+│   ├── 03_figures.R              # Figures 3-5, A2, A3 (reads Stata output)
+│   ├── libraries/R/theme_ivo.R   # Figure theme used by 03_figures.R
+│   └── tikz/                     # Figures 1-2 (study design, game structure)
 │
-└── results/                     # Output files
-    ├── figures/                 # All figures (.png)
-    ├── tables/                  # All tables (.rtf, .xlsx)
-    └── intermediate/            # Intermediate graph files (.gph)
+└── results/                      # Created by run.do
+    ├── figures/                  # Figures (.png, 600 dpi)
+    ├── tables/                   # Appendix tables (.rtf, .xlsx, .csv)
+    └── intermediate/             # Estimate files read by 03_figures.R, BH q-values
 ```
 
 ---
 
 ## Software Requirements
 
-- **Stata** version 18 or higher (backward compatible to version 16)
+- **Stata** 16.1 or later (the results were produced with Stata 16.1 on Windows 11). All community-contributed packages are bundled in `packages/`; no internet access is required.
+- **R** 4.6.1 with the packages `haven` (2.5.5), `dplyr` (1.2.1), `tidyr` (1.3.2), `ggplot2` (4.0.3), `patchwork` (1.3.2) and `ragg` (1.5.2).
+- Stata's Python integration (Stata 16+, `python set exec`) when `run.do` runs in batch mode, because batch mode ignores `shell`. Interactive runs call R through `shell`.
+- **LaTeX** (XeLaTeX with TikZ and fontspec) only to recompile Figures 1 and 2 from `scripts/tikz/`; they are not part of `run.do`.
 
-All community-contributed packages are bundled in `packages/` for offline reproducibility. No internet access is required.
+**Runtime:** about one minute on a standard laptop (31 seconds for the full `run.do` on the reference machine).
 
 ---
 
 ## Data Anonymization
 
-To protect participant privacy, personally identifying information has been removed from all data files prior to public release. Dropped variables include: participant names, interviewer names, and phone numbers. Village names and all analysis variables are retained. The full pipeline (`run.do`) executes on the anonymized data without errors.
+Personally identifying information was removed from all data files before release: participant names, interviewer names, phone numbers and village names. Villages are identified only by a numeric code (`site_ID`, 1-26) that does not follow the alphabetical order of village names. Village names were removed in version 2.0; all analysis variables are retained, and removing them does not change any result.
 
 ## Replication Instructions
 
 1. Save this folder to your local drive.
-2. Open Stata, set the working directory to this folder, and run `do run.do`.
+2. Make R available to Stata: either `Rscript` is on the system PATH, or set the environment variable `RSCRIPT` to the full path of `Rscript` before starting Stata (see the comment at the top of `run.do`).
+3. Open Stata, set the working directory to this folder, and run `do run.do`.
 
-The master script calls the following scripts in order:
-- `01_clean.do`		-- Merges survey datasets, cleans and generates variables for replication
-- `02_analysis.do`	-- Replicates manuscript figures and appendix tables/figures
+The master script runs, in order:
+- `01_clean.do`: merges the three survey files, cleans and constructs all variables, writes `processed/survey_explearning.dta`
+- `02_analysis.do`: estimates all models and writes the appendix tables and the estimate files for the figures
+- `03_figures.R`: draws Figures 3, 4, 5, A2 and A3 from the processed data and the Stata estimate files. Stata is the only source of estimates; R only plots them.
 
-All output is saved to `results/figures/` and `results/tables/`.
+To perform a clean run, delete `processed/` and `results/` first.
 
 ---
 
@@ -84,8 +93,9 @@ All output is saved to `results/figures/` and `results/tables/`.
 
 | Script | Description | Key Outputs |
 |--------|-------------|-------------|
-| `01_clean.do` | Merge outcome-variables of workshop-day and follow interview with survey data from general-individual interview, generates timing variables, renames, labels and cleans variables; creates, standardizes and normalizes outcome variables| survey_explearning.dta
-| `02_analysis.do` | Replicate manuscript figures and appendix tables/figures | Figures and tables in `results/` |
+| `01_clean.do` | Merges the workshop-day and follow-up outcome surveys with the general individual survey; generates timing variables; renames, labels and cleans variables; creates, standardizes and normalizes the outcome variables | `processed/survey_explearning.dta` |
+| `02_analysis.do` | All regressions, robustness checks and appendix tables | Tables A3-A26 in `results/tables/`; estimate files in `results/intermediate/` |
+| `03_figures.R` | Figures from the Stata estimates | Figures 3-5, A2, A3 in `results/figures/` |
 
 
 ---
@@ -106,7 +116,7 @@ All output is saved to `results/figures/` and `results/tables/`.
 
 | Variable | Description | Label |
 |----------|-------------|-------------|
-| `site_ID` | Village / site identifier | 1-26 (labeled villages) |
+| `site_ID` | Village / site identifier | 1-26 (numeric code; village names removed) |
 | `player_ID` | Participant identifier within site | 1-20 |
 | `ind_ID` | Grouped participant ID (`group(site_ID player_ID)`) | 1-287 |
 | `time_treat` | Timing of treatment / interview relative to intervention | 0=Before, 1=After Game, 2=After Workshop |
@@ -284,8 +294,8 @@ All output is saved to `results/figures/` and `results/tables/`.
 | `intergen_image_dum` | High ability to imagine future generations | 0=No, 1=Yes |
 | `intergen_approval_dum` | Concern about future generations' approval | 0=No, 1=Yes |
 | `intergen_concern_dum` | Future-oriented concern | 0=No, 1=Yes |
-| `info_strat_dum` | Requests more information on adaptation options | 0=No, 1=Yes |
-| `info_impact_dum` | Requests more information on climate impacts | 0=No, 1=Yes |
+| `info_strat_dum` | Interest in information: adaptation strategies (strongly agrees to wanting better information) | 0=No, 1=Yes |
+| `info_impact_dum` | Interest in information: climate impacts (strongly agrees to wanting better information) | 0=No, 1=Yes |
 | `intergen_empathy_pct` | Relative empathy toward future generations | 0/100 (percentage points) |
 | `intergen_image_pct` | Relative ability to imagine future generations | 0/100 (percentage points) |
 | `intergen_approval_pct` | Relative concern for future generations' approval | 0/100 (percentage points) |
@@ -300,21 +310,28 @@ All output is saved to `results/figures/` and `results/tables/`.
 
 ### Main Manuscript Figures
 
+Figure numbers follow the manuscript version of December 2026.
+
 | Figure | Description | Script | Output File |
 |--------|-------------|--------|-------------|
-| Figure 3 | Distribution of outcome measures across all surveyed participants | `02_analysis.do` | `Figure3_distribution_outcomes.png` |
-| Figure 4 | Main workshop-day effects of the intervention on experiential-learning outcomes | `02_analysis.do` | `Figure4_main_effects.png` |
-| Figure 5 | 8-month persistence (within-subject, T2 only) | `02_analysis.do` | `Figure5_persistence.png` |
+| Figure 1 | Game structure | `scripts/tikz/fig_game_structure.tex` (XeLaTeX) | `fig_game_structure.png` |
+| Figure 2 | Distribution of outcome measures among Baseline respondents | `03_figures.R` | `fig_outcome_distributions.png` |
+| Figure 3 | Experimental design and survey timing | `scripts/tikz/fig_study_design.tex` (XeLaTeX) | `fig_study_design.png` |
+| Figure 4 | Effects of the intervention on the intervention day, relative to Baseline | `02_analysis.do` (estimates), `03_figures.R` | `fig_main_effects.png` |
+| Figure 5 | Within-subject change from the end of the intervention day to the 8-month follow-up (T2 only) | `02_analysis.do` (estimates), `03_figures.R` | `fig_persistence.png` |
 
 ### Appendix Figures
 
 | Figure | Description | Script | Output File |
 |--------|-------------|--------|-------------|
-| Figure A2 | Distributions of Index Outcome Variables over Time | `02_analysis.do` | `FigureA2_distribution_index_outcomes.png` |
-| Figure A3 | Distributions of Binary Outcome Variables over Time | `02_analysis.do` | `FigureA3_distribution_binary_outcomes.png` |
+| Figure A1 | Not generated from data | n/a | n/a |
+| Figure A2 | Distributions of index outcome variables over time | `03_figures.R` | `fig_A2_index_distributions.png` |
+| Figure A3 | Distributions of binary outcome variables over time | `03_figures.R` | `fig_A3_binary_distributions.png` |
 
 
 ### Appendix Tables
+
+Tables A1 (construction of outcome indices) and A2 (definition of binary outcome variables) document the survey items and are not generated by the scripts. All other tables are written by `02_analysis.do`.
 
 | Table | Description | Output File |
 |-------|-------------|-------------|
@@ -338,13 +355,20 @@ All output is saved to `results/figures/` and `results/tables/`.
 | Table A20 | Robustness: Wild cluster bootstrap p-values, persistence effects | `TableA20_wcb_persistence.rtf` |
 | Table A21 | Robustness: Oster δ, immediate effects | `TableA21_oster_immediate.rtf` |
 | Table A22 | Robustness: Oster δ, persistence effects | `TableA22_oster_persistence.rtf` |
+| Table A23 | Pre-registered outcome: threat appraisal | `TableA23_threat_appraisal.rtf` |
+| Table A24 | Differences between effects after all components (T2) and after the game (T1) | `TableA24_T2_vs_T1.rtf` (values also in `.csv`) |
+| Table A25 | Equivalence bounds and minimum detectable effects | `TableA25_equivalence_mde.rtf` (values also in `.csv`) |
+| Table A26 | Intergenerational norm items: alternative coding of present-oriented answers | `TableA26_norm_coding.rtf` (values also in `.csv`) |
+
+Benjamini-Hochberg q-values used in Table A19 are also written to `results/intermediate/` (`TableA19_mht_bh_qvalues.xlsx`, `TableA19b_mht_bh_4outcome_family.xlsx`, `TableA19_bh_main_vs_4outcome_family.csv`).
 
 ---
 
-## Ethics and Funding
+## Ethics and Pre-registration
 
-- **Ethics approval:** Relevant institutional ethics clearance obtained prior to data collection
-- **Data collection:** 2023, Zambezi region, Namibia
+- **Ethics approval:** Namibian National Commission on Research, Science and Technology (NCRST)
+- **Pre-registration:** AsPredicted #127113; deviations are documented in Supplementary Material S5 of the paper
+- **Data collection:** 2023, Zambezi region, Namibia; telephone follow-up eight months after the intervention
 - **Informed consent:** All participants provided informed consent
 
 ---

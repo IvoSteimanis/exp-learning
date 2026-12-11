@@ -1,0 +1,108 @@
+% fig_game_structure.tex -- Figure 2: structure of the adapted intergenerational goods game
+% Replaces the AI-generated drafts/Material/igag_designv2.png (EE submission).
+%
+% Build (from this folder):
+%   xelatex fig_game_structure.tex
+%   pdftoppm -png -r 600 -singlefile fig_game_structure.pdf ../../results/figures/fig_game_structure
+%   then delete fig_game_structure.pdf/.aux/.log (PNG only is kept)
+%
+% Rules taken from the game protocol (Supplementary Material S.1, sections "The basic structure of the
+% game" and "Individual threshold = 20 / 25"):
+%  - 10 players per group, randomly and anonymously split into Generation 1 (5) and Generation 2 (5)
+%  - G1: endowment N$50; simultaneous decision; EITHER group account (0,10,...,50) OR individual
+%    account (N$20; N$25 in the interdependence variation); remainder kept and paid out in cash
+%  - group account total >= N$100 -> each G2 player receives N$50, otherwise N$25
+%  - individual account -> one G2 player (the payer's descendant) receives N$50 regardless
+%  - G2 cannot influence, reward or sanction G1; G2 states beliefs about G1 choices
+%  - G2: endowment N$50 or N$25; keep, donate to kindergarten, or to a fund for the community project
+%    developed in the visioning; project adds N$1 per N$10 donated (10%)
+% Not drawn (stated in the figure note): number of rounds; framing variation.
+
+\documentclass[border=2pt]{standalone}
+\usepackage{fontspec}
+\setmainfont{Arial}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+% Okabe-Ito, as in Figure 1
+\definecolor{oiBlue}{HTML}{0072B2}
+\definecolor{oiSky}{HTML}{56B4E9}
+\definecolor{inkDark}{HTML}{222222}
+\definecolor{inkMid}{HTML}{6B6B6B}
+\definecolor{laneG1}{HTML}{EAF2F8}
+\definecolor{laneG2}{HTML}{F4F4F4}
+
+\begin{document}
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  font=\fontsize{8}{9.6}\selectfont,
+  head1/.style={fill=oiBlue, text=white, draw=none, rounded corners=1.5pt, align=center,
+                inner xsep=6pt, inner ysep=3.5pt, font=\fontsize{8.5}{10}\selectfont\bfseries},
+  head2/.style={fill=oiSky, text=inkDark, draw=none, rounded corners=1.5pt, align=center,
+                inner xsep=6pt, inner ysep=3.5pt, font=\fontsize{8.5}{10}\selectfont\bfseries},
+  opt1/.style={draw=oiBlue, line width=0.9pt, fill=white, rounded corners=1.5pt, align=center,
+               text width=4.0cm, inner sep=3pt, minimum height=1.05cm},
+  opt2/.style={draw=oiSky, line width=0.9pt, fill=white, rounded corners=1.5pt, align=center,
+               text width=4.0cm, inner sep=3pt, minimum height=1.05cm},
+  rule/.style={draw=inkDark, line width=0.6pt, dash pattern=on 2pt off 1.2pt, fill=white,
+               rounded corners=1.5pt, align=center, text width=3.4cm, inner sep=3pt},
+  arr/.style={-{Stealth[length=4pt,width=3.6pt]}, line width=0.7pt, draw=inkDark},
+  lab/.style={font=\fontsize{7.2}{8.4}\selectfont, text=inkDark, fill=white, inner sep=1.2pt},
+  sub/.style={font=\fontsize{7.5}{9}\selectfont\itshape, text=inkMid, align=center},
+  lane/.style={font=\fontsize{8}{9}\selectfont\bfseries, text=inkMid, rotate=90, anchor=center},
+]
+
+% ---------------------------------------------------------------- lanes
+\fill[laneG1] (0,4.05) rectangle (16.3,7.35);
+\fill[laneG2] (0,-1.75) rectangle (16.3,1.55);
+\node[lane] at (0.32,5.70) {Generation 1};
+\node[lane] at (0.32,-0.10) {Generation 2};
+
+% ---------------------------------------------------------------- Generation 1
+\node[head1] (g1) at (8.6,6.85) {5 players, endowment N\$50 each};
+\node[sub, below=1pt of g1] (g1s) {decide simultaneously and anonymously: a group contribution or the individual account};
+
+\node[opt1] (grp) at (3.55,4.75) {\textbf{Group account}\\[1pt] contribute N\$0, 10, 20, 30, 40 or 50};
+\node[opt1] (ind) at (8.6,4.75) {\textbf{Individual account}\\[1pt] pay N\$20 (N\$25 in some rounds)};
+\node[opt1] (kep) at (13.65,4.75) {\textbf{Keep}\\[1pt] the remainder of N\$50,\\ paid out in cash};
+
+\coordinate (split) at ($(g1s.south)+(0,-0.05)$);
+\draw[line width=0.7pt, inkDark] (split) -- ++(0,-0.18) coordinate (bus);
+\draw[line width=0.7pt, inkDark] (grp.north |- bus) -- (kep.north |- bus);
+\foreach \n in {grp,ind,kep} \draw[arr] (\n.north |- bus) -- (\n.north);
+
+% ---------------------------------------------------------------- rules (interaction between generations)
+\node[rule] (thr) at (3.55,2.75) {Group total \(\geq\) N\$100?};
+\node[rule] (des) at (8.6,2.75) {one G2 player, the payer\textquoteright s descendant, is protected};
+\node[sub, text width=4.0cm] (nof) at (13.65,2.75) {kept money leaves the game;\\ no effect on Generation 2};
+
+\draw[arr] (grp.south) -- (thr.north);
+\draw[arr] (ind.south) -- (des.north);
+\draw[line width=0.6pt, inkMid, dash pattern=on 1.5pt off 1.5pt] (kep.south) -- (nof.north);
+
+% ---------------------------------------------------------------- Generation 2
+\node[head2] (g2) at (8.6,1.05) {5 players, endowment N\$50 or N\$25};
+
+% pos 0-0.5 is the vertical leg of |-: place the label mid-leg, left of the line, clear of the G2 box
+\draw[arr] (thr.south) |- node[lab, pos=0.22, left=3pt, align=right]
+  {yes: N\$50 for every G2 player\\ no: N\$25 for every G2 player} (g2.west);
+\draw[arr] (des.south) -- node[lab, pos=0.45, right=2pt, align=left]
+  {N\$50 for the descendant,\\ regardless of the group total} (g2.north);
+
+\node[sub, below=1pt of g2] (g2s) {allocate the endowment; cannot reward or sanction Generation 1};
+
+\node[opt2] (k2) at (3.55,-1.05) {\textbf{Keep}\\[1pt] paid out in cash};
+\node[opt2] (kg) at (8.6,-1.05) {\textbf{Kindergarten donation}\\[1pt] project adds 10\%};
+\node[opt2] (cp) at (13.65,-1.05) {\textbf{Community project fund}\\[1pt] for the visioning project idea;\\ project adds 10\%};
+
+\draw[line width=0.7pt, inkDark] (g2s.south) ++(0,-0.02) -- ++(0,-0.16) coordinate (bus2);
+\draw[line width=0.7pt, inkDark] (k2.north |- bus2) -- (cp.north |- bus2);
+\foreach \n in {k2,kg,cp} \draw[arr] (\n.north |- bus2) -- (\n.north);
+
+% ---------------------------------------------------------------- no feedback from G2 to G1
+\draw[-{Stealth[length=4pt]}, line width=0.7pt, inkMid, dash pattern=on 2.5pt off 1.8pt]
+  (16.0,1.05) -- (16.0,6.85) node[pos=0.30, sub, rotate=90, fill=white, inner sep=1.5pt] {no feedback};
+\node[font=\fontsize{11}{11}\selectfont\bfseries, text=inkMid, fill=white, inner sep=0.5pt] at (16.0,5.55) {\(\times\)};
+
+\end{tikzpicture}
+\end{document}

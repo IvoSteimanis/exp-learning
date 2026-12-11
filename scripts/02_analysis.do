@@ -1,7 +1,8 @@
 /*******************************************************************************
 * Project:  Experiential Learning Namibia
 * File:     02_analysis.do
-* Purpose:  Replicates manuscript figures and appendix tables/figures
+* Purpose:  Replicates appendix tables and exports the estimates plotted in
+*           Figures 4 and 5 (figures themselves: scripts/03_figures.R)
 * Data:     processed/survey_explearning.dta
 *
 * Notes:	This script is organized by paper output.
@@ -24,206 +25,103 @@ xtset ind_ID followup
 *******************************************************************************/
 
 global controls gender_female age_above34 married educ_level role_gov
-global outcomes z_threat z_selfeff z_outeff z_costs intergen_empathy_dum intergen_image_dum intergen_approval_dum intergen_concern_dum info_impact_dum info_strat_dum
+
+* Pre-registered outcome set (10 outcomes, incl. threat appraisal).
+* Kept for reference; no table uses it since Table A8 switched to $outcomes.
+global outcomes_prereg z_threat z_selfeff z_outeff z_costs intergen_empathy_dum intergen_image_dum intergen_approval_dum intergen_concern_dum info_impact_dum info_strat_dum
+
+* Main outcome set (9 outcomes). Threat appraisal (z_threat) is reported
+* separately in Table A23 (see decisions.md, 2026-10-06).
+global outcomes z_selfeff z_outeff z_costs intergen_empathy_dum intergen_image_dum intergen_approval_dum intergen_concern_dum info_impact_dum info_strat_dum
+global outcome_threat z_threat
+
+* Column titles for the main outcome set (same order as $outcomes)
+global mt_long `""Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation" "Imagination of future generations" "Care about today's & future's social approval" "Consideration of immediate & future concerns" "Interest in information about climate impacts" "Interest in information about adaptation strategies""'
+global mt_short `""Self-eff" "Out-eff" "Costs" "Empathy" "Imagination" "Approval" "Concern" "Info Impact" "Info Strat""'
+
+* Wild cluster bootstrap options (identical across all boottest calls)
+global wcb_opts cluster(site_ID) boottype(wild) reps(9999) seed(12345)
+
+* Outcome labels for the R figures (same order as $outcomes); written into
+* the estimate CSVs so that R takes its labels from Stata.
+global fig_labels `""Self-efficacy" "Outcome-efficacy" "Perceived costs" "Empathy toward future generations" "Imagination of future generations" "Social approval: today and future generations" "Concerns: immediate and future" "Interest in information: climate impacts" "Interest in information: adaptation strategies""'
+
+*------------------------------------------------------------------------------*
+* Program fig_est_csv: export coefficients of stored models for the R figures
+*   models(): stored estimates, one per outcome, in the order of labels()
+*   coefs():  coefficient names to export from each model
+*   arms():   arm label for each coefficient (same order as coefs())
+*   file():   output CSV
+* Values are written at full precision (%18.0g). CIs use the t distribution
+* with the model's residual df (e(df_r) = clusters - 1 under vce(cluster)),
+* i.e. the same intervals Stata reports. Units: "SD" for z_ indices, "pp" for
+* binary outcomes (values stay proportions; R multiplies by 100).
+*------------------------------------------------------------------------------*
+capture program drop fig_est_csv
+program define fig_est_csv
+    syntax, MODels(string) COEFs(string) ARMs(string asis) LABels(string asis) FILE(string)
+    tempname fh
+    file open `fh' using "`file'", write replace text
+    file write `fh' "outcome,outcome_label,unit,arm,b,se,ci90_lo,ci90_hi,ci95_lo,ci95_hi,p,N,df" _n
+    local i 0
+    foreach m of local models {
+        local ++i
+        local lab : word `i' of `labels'
+        qui estimates restore `m'
+        local y "`e(depvar)'"
+        local unit = cond(substr("`y'", 1, 2) == "z_", "SD", "pp")
+        local df = e(df_r)
+        local N  = e(N)
+        * Replay to obtain Stata's own r(table) for an internal consistency check
+        qui regress
+        tempname T
+        matrix `T' = r(table)
+        local j 0
+        foreach c of local coefs {
+            local ++j
+            local arm : word `j' of `arms'
+            scalar __b   = _b[`c']
+            scalar __se  = _se[`c']
+            scalar __t90 = invttail(`df', 0.05)
+            scalar __t95 = invttail(`df', 0.025)
+            scalar __p   = 2 * ttail(`df', abs(__b / __se))
+            * Check against r(table) (95% level, t with e(df_r))
+            local col = colnumb(`T', "`c'")
+            assert reldif(__b, `T'[1, `col']) < 1e-12
+            assert reldif(__b - __t95 * __se, `T'[5, `col']) < 1e-10
+            assert reldif(__b + __t95 * __se, `T'[6, `col']) < 1e-10
+            assert reldif(__p, `T'[4, `col']) < 1e-8
+            file write `fh' `"`y',"`lab'",`unit',"`arm'","'
+            foreach v in b se {
+                local s = strtrim(string(__`v', "%18.0g"))
+                file write `fh' "`s',"
+            }
+            local s1 = strtrim(string(__b - __t90 * __se, "%18.0g"))
+            local s2 = strtrim(string(__b + __t90 * __se, "%18.0g"))
+            local s3 = strtrim(string(__b - __t95 * __se, "%18.0g"))
+            local s4 = strtrim(string(__b + __t95 * __se, "%18.0g"))
+            local s5 = strtrim(string(__p, "%18.0g"))
+            file write `fh' "`s1',`s2',`s3',`s4',`s5',`N',`df'" _n
+        }
+    }
+    file close `fh'
+    scalar drop __b __se __t90 __t95 __p
+    di as txt "fig_est_csv: wrote `i' models to `file'"
+end
 
 
 /*******************************************************************************
-* 3. Main manuscript figures
+* 3.-4. Figures (main and appendix): moved to R on 2026-10-06
 *******************************************************************************/
+* All data figures (Figures 3, 4, 5, A2, A3) are drawn in R by
+* scripts/03_figures.R, which run.do calls after this script.
+* Stata remains the only source of estimates: the coefficients plotted in
+* Figures 4 and 5 are exported at full precision to
+*   results/intermediate/fig_main_effects_estimates.csv  (after Table A9)
+*   results/intermediate/fig_persistence_estimates.csv   (after Table A10)
+* from the same stored models that produce Tables A9 and A10.
+* Figures 3, A2 and A3 are descriptive and read processed/survey_explearning.dta.
 
-*------------------------------------------------------------------------------*
-* Figure 3: * Distribution of outcome measures across all surveyed participants
-*------------------------------------------------------------------------------*
-stripplot z_threat_norm z_selfeff_norm z_outeff_norm z_costs_norm if followup==0, ///
-    msymbol(oh) mcolor(black%30) ///
-    yla(0(20)100, labsize(medsmall) nogrid) msize(medium) ///
-    xtitle("") ytitle("Score", size(medium)) ///
-    vertical center cumul cumprob bar boffset(0) ///
-    refline(lw(medium) lc(red) lp(dash)) reflinestretch(0.01) ///
-    xlabel(1 "Threat Appraisal" ///
-           2 "Self-efficacy" ///
-           3 "Outcome efficacy" ///
-           4 "Perceived costs", ///
-           labsize(small) noticks) ///
-    yla(, ang(h)) jitter(0.5) ///
-    title("{bf: A} Threat Appraisal and Perceived Behavior Control", placement(left) margin(0 0 5 0)) ///
-    xsize(5) ysize(2.5)
-gr save "$projectdir/results/intermediate/Figure3_panelA.gph", replace
-
-graph hbar intergen_empathy_pct intergen_image_pct intergen_approval_pct intergen_concern_pct info_impact_pct info_strat_pct if followup==0, bargap(50) ylabel(0 "0%" 20 "20%" 40 "40%" 60 "60%" 80 "80%" 100 "100%", angle(horizontal) labsize(medsmall)) blabel(bar, format(%2.0f) size(medsmall) color(black)) ///
-    legend(position(6) cols(1) ///
-        label(1 "Empathy of future generations") ///
-        label(2 "Imagination of future generations") ///
-        label(3 "Importance of social approval from future & current generations") ///
-        label(4 "Consideration of future & current concerns") ///
-        label(5 "Information demand: Impacts") ///
-        label(6 "Information demand: Adaptation strategies")) ///
-    title("{bf:B} Intergenerational Dimensions and Information Demand", ///
-        placement(left) margin(0 0 5 0)) ///
-    bar(1, color(gs0)) bar(2, color(gs3)) bar(3, color(gs6)) bar(4, color(gs9)) bar(5, color(gs12)) bar(6, color(gs13)) ///
-    xsize(5) ysize(2.5)
-gr save "$projectdir/results/intermediate/Figure3_panelB.gph", replace
-
-graph combine "$projectdir/results/intermediate/Figure3_panelA.gph" ///
-              "$projectdir/results/intermediate/Figure3_panelB.gph", ///
-              cols(2) xsize(12) ysize(5) imargin(1 1 1 1) ///
-              saving("$projectdir/results/intermediate/Figure3.gph", replace)
-    graph export "$projectdir/results/figures/Figure3_distribution_outcomes.png", replace width(4000)
-
-*------------------------------------------------------------------------------*
-* Figure 4
-* Main workshop-day effects of the intervention on experiential-learning outcomes
-*------------------------------------------------------------------------------*
-eststo clear
-foreach y of varlist $outcomes {
-    qui reg `y' i.time_treat $controls i.site_ID if followup == 0, vce(cluster site_ID)
-    eststo `y'
-}
-
-coefplot ///
-(z_threat, label("Threat appraisal") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_selfeff, label("Self-efficacy") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_outeff, label("Outcome-efficacy") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_costs, label("Perceived costs") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_empathy_dum, label("Empathy toward future generation") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 0.8))) ///
-(intergen_image_dum, label("Imagination of future generations") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_approval_dum, label("Care about today's & future's social approval") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_concern_dum, label("Consideration of immediate & future concerns") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(info_impact_dum, label("Information demand about impacts of cc") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(info_strat_dum, label("Information demand about adaptation strategies") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-, keep(1.time_treat) ///
-  ylabel(0.6 "Threat appraisal" 0.69 "Self-efficacy" 0.78 "Outcome-efficacy" 0.87 "Perceived costs" 0.96 `" "Empathy toward" "future generation" "' 1.05 `" "Imagination of" "future generations" "' 1.14 `" "Care about generations" "of today and in future" "' 1.23 `" "Consideration of immediate" "& future concerns" "' 1.32 `" "Information demand" "about impacts of cc" "' 1.41 `" "Information demand about" "adaptation strategies" "', valuelabel labsize(small)) ///
-  xlabel(-0.6(0.2)0.8, labsize(small)) ///
-  title("{bf: A} T1 - After game", size() margin(b+2)) ///
-  coeflabels(1.time_treat = " ") ///
-  xline(0) legend(off) scale(1) xsize(3) ysize(2) ///
-saving("$projectdir/results/intermediate/Figure4_T1.gph", replace)
-
-coefplot ///
-(z_threat, label("Threat appraisal") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_selfeff, label("Self-efficacy") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_outeff, label("Outcome-efficacy") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_costs, label("Perceived costs") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_empathy_dum, label("Empathy toward future generation") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_image_dum, label("Imagination of future generations") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_approval_dum, label("Care about today's & future's social approval") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_concern_dum, label("Consideration of immediate & future concerns") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(info_impact_dum, label("Information demand about impacts of cc") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(info_strat_dum, label("Information demand about adaptation strategies") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-, keep(2.time_treat) ///
-  ylabel(0.6 "Threat appraisal" 0.69 "Self-efficacy" 0.78 "Outcome-efficacy" 0.87 "Perceived costs" 0.96 `" "Empathy toward" "future generation" "' 1.05 `" "Imagination of" "future generations" "' 1.14 `" "Care about generations" "of today and in future" "' 1.23 `" "Consideration of immediate" "& future concerns" "' 1.32 `" "Information demand" "about impacts of cc" "' 1.41 `" "Information demand about" "adaptation strategies" "', valuelabel labsize(small)) ///
-  xlabel(-0.6(0.2)0.8, labsize(small)) ///
-  title("{bf: B} T2 - After game & workshop", margin(b+2)) ///
-  coeflabels(2.time_treat = " ") ///
-  xline(0) legend(off) scale(1) xsize(3) ysize(2) ///
-saving("$projectdir/results/intermediate/Figure4_T2.gph", replace)
-
-graph combine "$projectdir/results/intermediate/Figure4_T1.gph" ///
-              "$projectdir/results/intermediate/Figure4_T2.gph", ///
-              cols(2) xsize(12) ysize(6) imargin(1 1 1 1) ///
-              saving("$projectdir/results/intermediate/Figure4.gph", replace)
-graph export "$projectdir/results/figures/Figure4_main_effects.png", replace width(4000)
-
-*------------------------------------------------------------------------------*
-* Figure 5
-* 8-month persistence (within-subject, T2 only)
-*------------------------------------------------------------------------------*
-eststo clear
-foreach y of varlist $outcomes {
-    qui reg `y' i.balanced_followup $controls i.site_ID if time_treat == 2, vce(cluster ind_ID)
-    eststo `y'_p
-}
-
-coefplot ///
-(z_threat_p, label("Threat appraisal") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_selfeff_p, label("Self-efficacy") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_outeff_p, label("Outcome-efficacy") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(z_costs_p, label("Perceived costs") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_empathy_dum_p, label("Empathy toward future generation") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_image_dum_p, label("Imagination of future generations") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_approval_dum_p, label("Care about today's & future's social approval") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(intergen_concern_dum_p, label("Consideration of immediate & future concerns") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(info_impact_dum_p, label("Information demand about impacts of cc") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-(info_strat_dum_p, label("Information demand about adaptation strategies") msize(medium) mcolor(gs8) levels(95 90) ciopts(color(gs8 gs8) lw(0.4 1))) ///
-, keep(1.balanced_followup) ///
-  ylabel(0.6 "Threat appraisal" 0.69 "Self-efficacy" 0.78 "Outcome-efficacy" 0.87 "Perceived costs" 0.96 `" "Empathy toward" "future generation" "' 1.05 `" "Imagination of" "future generations" "' 1.14 `" "Care about generations" "of today and in future" "' 1.23 `" "Consideration of immediate" "& future concerns" "' 1.32 `" "Information demand" "about impacts of cc" "' 1.41 `" "Information demand about" "adaptation strategies" "', valuelabel labsize(small)) ///
-  xlabel(-0.6(0.2)1.2, labsize(small)) ///
-  coeflabels(1.balanced_followup = " ") ///
-  xline(0) legend(off) scale(1.05) xsize(3) ysize(2) ///
-  saving("$projectdir/results/intermediate/Figure5.gph", replace) ///
-  caption("Regression estimate relative to intervention day")
-graph export "$projectdir/results/figures/Figure5_persistence.png", replace width(4000)
-
-/*******************************************************************************
-* 4. Appendix figures
-*******************************************************************************/
-
-*------------------------------------------------------------------------------*
-* Figure A2
-* Distributions of index outcome variables over time
-*------------------------------------------------------------------------------*
-foreach y in z_threat_norm z_selfeff_norm z_outeff_norm z_costs_norm {
-    if "`y'" == "z_threat_norm" {
-        local ttl "Threat appraisal index over time"
-    }
-    else if "`y'" == "z_selfeff_norm" {
-        local ttl "Self-efficacy index over time"
-    }
-    else if "`y'" == "z_outeff_norm" {
-        local ttl "Outcome-efficacy index over time"
-    }
-    else if "`y'" == "z_costs_norm" {
-        local ttl "Perceived costs index over time"
-    }
-
-    stripplot `y', over(time4) variablelabels ///
-        msymbol(oh) mcolor(black%30) ///
-        yla(0(20)100, labsize(small) nogrid) ///
-        msize(medium) ///
-        xtitle("") ytitle("Score", size(small)) ///
-        vertical center cumul cumprob bar boffset(0) ///
-        refline(lw(medium) lc(red) lp(dash)) ///
-        reflinestretch(0.01) ///
-        xla(, labsize(small) noticks) ///
-        yla(, ang(h)) ///
-        jitter(0.5) ///
-        title("`ttl'", size(medium) placement(left) margin(0 0 5 0)) ///
-        saving("$projectdir/results/intermediate/`y'_A2.gph", replace)
-}
-
-graph combine "$projectdir/results/intermediate/z_threat_norm_A2.gph" ///
-              "$projectdir/results/intermediate/z_selfeff_norm_A2.gph" ///
-              "$projectdir/results/intermediate/z_outeff_norm_A2.gph" ///
-              "$projectdir/results/intermediate/z_costs_norm_A2.gph", ///
-              cols(2)iscale(0.6) xsize(15) ysize(10) ///
-              saving("$projectdir/results/intermediate/FigureA2.gph", replace)
-graph export "$projectdir/results/figures/FigureA2_distribution_index_outcomes.png", replace width(4000)
-
-*------------------------------------------------------------------------------*
-* Figure A3
-* Distributions of binary outcome variables over time
-*------------------------------------------------------------------------------*
-mylabels 0(20)100, myscale(@) suffix("%") local(pctlabel)
-foreach y in intergen_empathy_dum intergen_image_dum intergen_approval_dum intergen_concern_dum info_impact_dum info_strat_dum {
-    local ttl : variable label `y'
-    catplot, over(`y') over(time4, label()) asyvars stack percent(time4) ///
-        ylabel(`pctlabel', nogrid) ///
-        blabel(bar, size(small) format(%9.0f) pos(center) color(black)) ///
-        title("`ttl'", size(medsmall)) legend(rows(1) position(6)) ///
-        bar(1, fcolor(gs6) lcolor(black) lwidth(thin)) ///
-        bar(2, fcolor(gs10) lcolor(black) lwidth(thin)) ///
-        saving("$projectdir/results/intermediate/`y'_A3.gph", replace)
-}
-
-graph combine "$projectdir/results/intermediate/intergen_empathy_dum_A3.gph" ///
-              "$projectdir/results/intermediate/intergen_image_dum_A3.gph" ///
-              "$projectdir/results/intermediate/intergen_approval_dum_A3.gph" ///
-              "$projectdir/results/intermediate/intergen_concern_dum_A3.gph" ///
-              "$projectdir/results/intermediate/info_impact_dum_A3.gph" ///
-              "$projectdir/results/intermediate/info_strat_dum_A3.gph", ///
-              cols(2) iscale(0.4) xsize(15) ysize(10) ///
-              saving("$projectdir/results/intermediate/FigureA3.gph", replace)
-graph export "$projectdir/results/figures/FigureA3_distribution_binary_outcomes.png", replace width(4000)
 
 /*******************************************************************************
 * 5. Appendix tables: descriptives, balance, attrition, main results
@@ -336,6 +234,8 @@ iebaltab gender_female  age_above34 married educ_level_low educ_level_mid  educ_
 * Table A8
 * Pairwise t-tests for outcome variables
 *------------------------------------------------------------------------------*
+* Descriptive t-tests use the 9 main outcomes; threat appraisal is reported
+* only in Table A23 (decisions.md, 2026-10-06, appendix-table refresh)
 iebaltab $outcomes if followup == 0, grpvar(time_treat) vce(robust) ftest rowvarlabels ///
     format(%9.2f) savexlsx("$projectdir/results/tables/TableA8_pairwise_ttests.xlsx") replace
 
@@ -348,10 +248,16 @@ foreach y of varlist $outcomes {
     
     * Without controls
     qui reg `y' i.time_treat i.site_ID if followup == 0, vce(cluster site_ID)
+    qui test 2.time_treat = 1.time_treat
+    estadd scalar F_t2t1 = r(F)
+    estadd scalar p_t2t1 = r(p)
     eststo `y'_nc
-    
+
     * With controls
     qui reg `y' i.time_treat $controls i.site_ID if followup == 0, vce(cluster site_ID)
+    qui test 2.time_treat = 1.time_treat
+    estadd scalar F_t2t1 = r(F)
+    estadd scalar p_t2t1 = r(p)
     eststo `y'_c
 }
 
@@ -365,8 +271,18 @@ esttab `models' ///
     using "$projectdir/results/tables/TableA9_main_ATE.rtf", replace ///
     se(%4.2f) b(%4.2f) star(* 0.10 ** 0.05 *** 0.01) label ///
     keep(1.time_treat 2.time_treat gender_female age_above34 married educ_level role_gov _cons) ///
-    stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) ///
-    mgroups("Threat appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation" "Imagination of future generations" "Care about today's & future's social approval" "Consideration of immediate & future concerns" "Information demand about impacts of cc" "Information demand about adaptation strategies", pattern(1 0) span)
+    stats(N r2_a F_t2t1 p_t2t1, fmt(0 3 2 3) labels("Observations" "Adj. R-squared" "F-test: T2 = T1" "p-value: T2 = T1")) ///
+    mgroups($mt_long, pattern(1 0) span)
+
+* Figure 4 estimates (R: scripts/03_figures.R): the "with controls" models of
+* Table A9, coefficients 1.time_treat (T1) and 2.time_treat (T2).
+local figmodels
+foreach y of global outcomes {
+    local figmodels `figmodels' `y'_c
+}
+fig_est_csv, models(`figmodels') coefs(1.time_treat 2.time_treat) arms(T1 T2) ///
+    labels($fig_labels) file("$projectdir/results/intermediate/fig_main_effects_estimates.csv")
+
 *------------------------------------------------------------------------------*
 * Table A10
 * Within-subject time trends eight months after the intervention (T2 group)
@@ -377,12 +293,22 @@ foreach y of varlist $outcomes {
     eststo `y'_p
 }
 
-esttab z_threat_p z_selfeff_p z_outeff_p z_costs_p intergen_empathy_dum_p intergen_image_dum_p ///
-       intergen_approval_dum_p intergen_concern_dum_p info_impact_dum_p info_strat_dum_p ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_p
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA10_persistence_T2.rtf", replace ///
 	   star(* 0.10 ** 0.05 *** 0.01) se(%4.2f) b(%4.2f) label ///
 	   keep(1.balanced_followup gender_female age_above34 married educ_level role_gov _cons) ///
-stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at individual level including control variables (unbalanced socio-economic characteristics); standard errors in parentheses; * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns"    "Information demand about impacts of cc" "Information demand about adaptation strategies") varlabels(,elist(weight:_cons "{break}{hline @width}")) 
+stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at individual level including control variables (unbalanced socio-economic characteristics); standard errors in parentheses; * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+
+* Figure 5 estimates (R: scripts/03_figures.R): the Table A10 models,
+* coefficient 1.balanced_followup.
+fig_est_csv, models(`models') coefs(1.balanced_followup) ///
+    arms("Follow-up vs post-workshop") ///
+    labels($fig_labels) file("$projectdir/results/intermediate/fig_persistence_estimates.csv")
 
 /*******************************************************************************
 * 6. Appendix tables: heterogeneity
@@ -399,10 +325,14 @@ foreach y of varlist $outcomes {
     eststo `y'_g
 }
 
-esttab z_threat_g z_selfeff_g z_outeff_g z_costs_g intergen_empathy_dum_g intergen_image_dum_g ///
-       intergen_approval_dum_g intergen_concern_dum_g info_impact_dum_g info_strat_dum_g ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_g
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA11_heterogeneity_gender.rtf", replace ///
-       keep(1.time_treat 2.time_treat 1.gender_female 1.time_treat#1.gender_female 2.time_treat#1.gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f) b(%4.2f) stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat Appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns" "Information demand about impacts of cc"  "Information demand about adaptation strategies"  ) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+       keep(1.time_treat 2.time_treat 1.gender_female 1.time_treat#1.gender_female 2.time_treat#1.gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f) b(%4.2f) stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
 
 *------------------------------------------------------------------------------*
 * Table A12
@@ -415,10 +345,14 @@ foreach y of varlist $outcomes {
     eststo `y'_a
 }
 
-esttab z_threat_a z_selfeff_a z_outeff_a z_costs_a intergen_empathy_dum_a intergen_image_dum_a ///
-       intergen_approval_dum_a intergen_concern_dum_a info_impact_dum_a info_strat_dum_a ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_a
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA12_heterogeneity_age.rtf", replace ///
-       keep(1.time_treat 2.time_treat 1.age_above34 1.time_treat#1.age_above34 2.time_treat#1.age_above34 gender_female married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat Appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns" "Information demand about impacts of cc"  "Information demand about adaptation strategies"  ) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+       keep(1.time_treat 2.time_treat 1.age_above34 1.time_treat#1.age_above34 2.time_treat#1.age_above34 gender_female married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
 
 *------------------------------------------------------------------------------*
 * Table A13
@@ -431,10 +365,14 @@ foreach y of varlist $outcomes {
     eststo `y'_e
 }
 
-esttab z_threat_e z_selfeff_e z_outeff_e z_costs_e intergen_empathy_dum_e intergen_image_dum_e ///
-       intergen_approval_dum_e intergen_concern_dum_e info_impact_dum_e info_strat_dum_e ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_e
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA13_heterogeneity_education.rtf", replace ///
-       keep(1.time_treat 2.time_treat 1.educ_level_high 1.time_treat#1.educ_level_high 2.time_treat#1.educ_level_high gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat Appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns" "Information demand about impacts of cc"  "Information demand about adaptation strategies"  ) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+       keep(1.time_treat 2.time_treat 1.educ_level_high 1.time_treat#1.educ_level_high 2.time_treat#1.educ_level_high gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
 
 *------------------------------------------------------------------------------*
 * Table A14
@@ -447,10 +385,14 @@ foreach y of varlist $outcomes {
     eststo `y'_s
 }
 
-esttab z_threat_s z_selfeff_s z_outeff_s z_costs_s intergen_empathy_dum_s intergen_image_dum_s ///
-       intergen_approval_dum_s intergen_concern_dum_s info_impact_dum_s info_strat_dum_s ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_s
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA14_heterogeneity_ses.rtf", replace ///
-       keep(1.time_treat 2.time_treat 1.SES_above_median 1.time_treat#1.SES_above_median 2.time_treat#1.SES_above_median gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat Appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns" "Information demand about impacts of cc"  "Information demand about adaptation strategies"  ) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+       keep(1.time_treat 2.time_treat 1.SES_above_median 1.time_treat#1.SES_above_median 2.time_treat#1.SES_above_median gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
 
 *------------------------------------------------------------------------------*
 * Table A15
@@ -463,10 +405,14 @@ foreach y of varlist $outcomes {
     eststo `y'_l
 }
 
-esttab z_threat_l z_selfeff_l z_outeff_l z_costs_l intergen_empathy_dum_l intergen_image_dum_l ///
-       intergen_approval_dum_l intergen_concern_dum_l info_impact_dum_l info_strat_dum_l ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_l
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA15_heterogeneity_leadership.rtf", replace ///
-       keep(1.time_treat 2.time_treat 1.role_gov 1.time_treat#1.role_gov 2.time_treat#1.role_gov gender_female age_above34 married educ_level _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat Appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns" "Information demand about impacts of cc"  "Information demand about adaptation strategies"  ) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+       keep(1.time_treat 2.time_treat 1.role_gov 1.time_treat#1.role_gov 2.time_treat#1.role_gov gender_female age_above34 married educ_level _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
 	   
 *------------------------------------------------------------------------------*
 * Table A16
@@ -479,11 +425,15 @@ foreach y of varlist $outcomes {
     eststo `y'_f
 }
 
-esttab z_threat_f z_selfeff_f z_outeff_f z_costs_f intergen_empathy_dum_f intergen_image_dum_f ///
-       intergen_approval_dum_f intergen_concern_dum_f info_impact_dum_f info_strat_dum_f ///
+local models
+foreach y of global outcomes {
+    local models `models' `y'_f
+}
+
+esttab `models' ///
        using "$projectdir/results/tables/TableA16_heterogeneity_framing.rtf", replace ///
        keep(1.time_treat 2.time_treat 1.framing 1.time_treat#1.framing 2.time_treat#1.framing ///
-            gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles("Threat Appraisal" "Self-efficacy" "Outcome-efficacy" "Perceived Costs" "Empathy toward future generation"  "Imagination of future generations" "Care about today's & future's social approval"  "Consideration of immediate & future concerns" "Information demand about impacts of cc"  "Information demand about adaptation strategies"  ) varlabels(,elist(weight:_cons "{break}{hline @width}"))
+            gender_female age_above34 married educ_level role_gov _cons) star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f)  b(%4.2f)   stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared")) addnotes("Notes: Estimates are from linear regression models with site fixed effects and standard errors clustered at site level. * p < 0.10, ** p < 0.05, *** p < 0.01.") mtitles($mt_long) varlabels(,elist(weight:_cons "{break}{hline @width}"))
 
 *------------------------------------------------------------------------------*
 * Table A17
@@ -524,16 +474,17 @@ esttab `models' ///
 * 	These variables should NOT be affected by the game/workshop.
 * 	- ladder_today: self-assessed current position on ladder of life (1-10)
 * 	- food_insec_month: food insecurity at least monthly (general survey, binary)
+* 	- ladder_parents: self-placement of parents on the ladder of life (0-10)
 * 	> A significant treatment coefficient would flag balance problems or
 * 	  demand contamination.
 *------------------------------------------------------------------------------*
 eststo clear
-foreach y in ladder_today food_insec_month {
+foreach y in ladder_today food_insec_month ladder_parents {
     qui reg `y' i.time_treat $controls i.site_ID if followup == 0, vce(cluster site_ID)
     eststo placebo_`y'
 }
 
-esttab placebo_ladder_today placebo_food_insec_month using "$projectdir/results/tables/TableA18_placebo_tests.rtf", replace ///
+esttab placebo_ladder_today placebo_food_insec_month placebo_ladder_parents using "$projectdir/results/tables/TableA18_placebo_tests.rtf", replace ///
     keep(1.time_treat 2.time_treat) ///
     star(* 0.10 ** 0.05 *** 0.01) label se(%4.2f) b(%4.2f) ///
     stats(N r2_a, fmt(0 3) labels("Observations" "Adj. R-squared"))
@@ -570,11 +521,11 @@ foreach v of varlist $outcomes {
     matrix WCB_immediate[`i', 3] = 2 * ttail(e(df_r), abs(_b[2.time_treat] / _se[2.time_treat]))
 
     * Wild cluster bootstrap for T1 (after game)
-    boottest 1.time_treat, cluster(site_ID) boottype(wild) reps(9999) seed(12345)
+    boottest 1.time_treat, $wcb_opts
     matrix WCB_immediate[`i', 2] = r(p)
 
     * Wild cluster bootstrap for T2 (after game+workshop)
-    boottest 2.time_treat, cluster(site_ID) boottype(wild) reps(9999) seed(12345)
+    boottest 2.time_treat, $wcb_opts
     matrix WCB_immediate[`i', 4] = r(p)
 
     local rownames `rownames' `v'
@@ -595,7 +546,11 @@ foreach v of varlist $outcomes {
     eststo wcb`i'
 }
 
-esttab wcb1 wcb2 wcb3 wcb4 wcb5 wcb6 wcb7 wcb8 wcb9 wcb10 ///
+local wcbmodels
+forvalues j = 1/`: word count $outcomes' {
+    local wcbmodels `wcbmodels' wcb`j'
+}
+esttab `wcbmodels' ///
     using "$projectdir/results/tables/TableA19_wcb_immediate.rtf", replace ///
     se(%4.2f) b(%4.2f) star(* 0.10 ** 0.05 *** 0.01) label ///
     keep(1.time_treat 2.time_treat) ///
@@ -603,7 +558,7 @@ esttab wcb1 wcb2 wcb3 wcb4 wcb5 wcb6 wcb7 wcb8 wcb9 wcb10 ///
         labels("WCB p-value: T1" "WCB p-value: T2" "Observations" "Adj. R-squared")) ///
     addnotes("Notes: Wild cluster bootstrap p-values (9,999 replications) using boottest." ///
              "Roodman et al. (2019). Clusters: site_ID (26 clusters).") ///
-    mtitles("Severity" "Self-eff" "Out-eff" "Costs" "Empathy" "Imagination" "Approval" "Concern" "Info Impact" "Info Strat")
+    mtitles($mt_short)
 
 
 *------------------------------------------------------------------------------*
@@ -632,7 +587,7 @@ foreach v of varlist $outcomes {
 
     matrix WCB_persist[`i', 1] = 2 * ttail(e(df_r), abs(_b[1.balanced_followup] / _se[1.balanced_followup]))
 
-    boottest 1.balanced_followup, cluster(site_ID) boottype(wild) reps(9999) seed(12345)
+    boottest 1.balanced_followup, $wcb_opts
     matrix WCB_persist[`i', 2] = r(p)
 
     local rownames `rownames' `v'
@@ -652,7 +607,11 @@ foreach v of varlist $outcomes {
     eststo wcbp`i'
 }
 
-esttab wcbp1 wcbp2 wcbp3 wcbp4 wcbp5 wcbp6 wcbp7 wcbp8 wcbp9 wcbp10 ///
+local wcbpmodels
+forvalues j = 1/`: word count $outcomes' {
+    local wcbpmodels `wcbpmodels' wcbp`j'
+}
+esttab `wcbpmodels' ///
     using "$projectdir/results/tables/TableA20_wcb_persistence.rtf", replace ///
     se(%4.2f) b(%4.2f) star(* 0.10 ** 0.05 *** 0.01) label ///
     keep(1.balanced_followup) ///
@@ -661,7 +620,7 @@ esttab wcbp1 wcbp2 wcbp3 wcbp4 wcbp5 wcbp6 wcbp7 wcbp8 wcbp9 wcbp10 ///
     addnotes("Notes: Wild cluster bootstrap p-values (9,999 replications) using boottest." ///
              "Roodman et al. (2019). Clusters: site_ID (26 clusters)." ///
              "Sample: T2 participants interviewed post-workshop and at 8-month follow-up.") ///
-    mtitles("Severity" "Self-eff" "Out-eff" "Costs" "Empathy" "Imagination" "Approval" "Concern" "Info Impact" "Info Strat")
+    mtitles($mt_short)
 
 
 
@@ -797,108 +756,237 @@ esttab matrix(OSTER_persist, fmt(%8.2f)) ///
 
 
 
+/*******************************************************************************
+* 8. T2 vs T1 contrast (all outcomes) and threat appraisal appendix table
+*******************************************************************************/
+
 *------------------------------------------------------------------------------*
-* Add. to Table A19
-* Multiple Hypothesis Testing -- Benjamini-Hochberg (FDR)
-* 	With 10 outcomes, we correct for MHT within outcome families:
-*   	Family 1 (Risk perceptions):     severity, self-eff, out-eff, costs
-*  		Family 2 (Intergenerational):    empathy, imagination, approval, concern
-*   	Family 3 (Information demand):   info_impact, info_strat
-* 	Benjamini-Hochberg controls the False Discovery Rate -- less conservative
-* 	than Bonferroni, standard in experimental economics.
-* 	BH procedure: sort p-values within family, reject if p_(k) <= (k/m)*q
-* 	where m = family size, q = target FDR (0.10). Report sharpened q-values.
+* Table A24
+* Difference between T2 (game + workshop) and T1 (game only), main specification
+* 	H0: _b[2.time_treat] = _b[1.time_treat]
+* 	Conventional cluster-robust F-test (site_ID clusters) and wild cluster
+* 	bootstrap p-value using the same boottest options as Tables A19/A20
+* 	($wcb_opts). Rows 1-9: main outcomes; last row: threat appraisal
+* 	(reported in Table A23, kept in the CSV for completeness).
+*------------------------------------------------------------------------------*
+local nall : word count $outcomes $outcome_threat
+matrix T2T1 = J(`nall', 8, .)
+matrix colnames T2T1 = b_T1 b_T2 diff F df1 df2 p_conv p_wcb
+
+local i = 0
+foreach v of varlist $outcomes $outcome_threat {
+    local ++i
+    qui reg `v' i.time_treat $controls i.site_ID if followup == 0, vce(cluster site_ID)
+    matrix T2T1[`i', 1] = _b[1.time_treat]
+    matrix T2T1[`i', 2] = _b[2.time_treat]
+    matrix T2T1[`i', 3] = _b[2.time_treat] - _b[1.time_treat]
+    test 2.time_treat = 1.time_treat
+    matrix T2T1[`i', 4] = r(F)
+    matrix T2T1[`i', 5] = r(df)
+    matrix T2T1[`i', 6] = r(df_r)
+    matrix T2T1[`i', 7] = r(p)
+    boottest (2.time_treat = 1.time_treat), $wcb_opts
+    matrix T2T1[`i', 8] = r(p)
+}
+matrix rownames T2T1 = $outcomes $outcome_threat
+matlist T2T1, format(%12.6f) title("T2 vs T1 contrast (main specification)")
+
+* Full-precision CSV (main outcomes + threat appraisal)
+preserve
+    clear
+    svmat double T2T1, names(col)
+    gen str32 outcome = ""
+    local rn : rownames T2T1
+    forvalues j = 1/`nall' {
+        local v : word `j' of `rn'
+        qui replace outcome = "`v'" in `j'
+    }
+    gen byte in_main_set = outcome != "$outcome_threat"
+    order outcome in_main_set b_T1 b_T2 diff F df1 df2 p_conv p_wcb
+    rename (F p_conv p_wcb) (F_stat p_conventional p_wcb)
+    format b_T1 b_T2 diff F_stat p_conventional p_wcb %20.15f
+    format df1 df2 %3.0f
+    export delimited using "$projectdir/results/tables/TableA24_T2_vs_T1.csv", datafmt replace
+restore
+
+* RTF: main outcomes only
+local nmain : word count $outcomes
+matrix T2T1_main = T2T1[1..`nmain', 1...]
+esttab matrix(T2T1_main, fmt(%4.2f %4.2f %4.2f %4.2f %3.0f %3.0f %5.3f %5.3f)) ///
+    using "$projectdir/results/tables/TableA24_T2_vs_T1.rtf", replace ///
+    title("Difference between T2 (game + workshop) and T1 (game only)") ///
+    mlabels(none) ///
+    collabels("T1" "T2" "T2 - T1" "F" "df1" "df2" "p-value" "WCB p-value") ///
+    varlabels(z_selfeff "Self-efficacy" z_outeff "Outcome-efficacy" z_costs "Perceived Costs" ///
+              intergen_empathy_dum "Empathy toward future generation" ///
+              intergen_image_dum "Imagination of future generations" ///
+              intergen_approval_dum "Care about today's & future's social approval" ///
+              intergen_concern_dum "Consideration of immediate & future concerns" ///
+              info_impact_dum "Interest in information about climate impacts" ///
+              info_strat_dum "Interest in information about adaptation strategies") ///
+    addnotes("Notes: T1 and T2 are the coefficients on 1.time_treat and 2.time_treat from the main" ///
+             "specification (site fixed effects, controls, standard errors clustered at site level," ///
+             "26 clusters). F-test of H0: T2 = T1 with df1 and df2 as shown. WCB p-value: wild cluster" ///
+             "bootstrap (boottest; 9,999 replications, Rademacher weights, seed 12345, site clusters).")
+
+*------------------------------------------------------------------------------*
+* Table A23
+* Threat appraisal (pre-registered outcome, reported outside the main set)
+* 	Column 1: main specification (workshop day; site FE, controls, site clusters)
+* 	Column 2: persistence specification (T2 participants; ind_ID clusters,
+* 	          as in Table A10). WCB p-value for persistence uses site_ID
+* 	          clusters, as in Table A20.
+*------------------------------------------------------------------------------*
+matrix WCB_threat = J(1, 4, .)
+matrix colnames WCB_threat = "WCB_p_T1" "WCB_p_T2" "WCB_p_T2vT1" "WCB_p_persist"
+
+* WCB persistence p-value (site_ID clusters, as in Table A20)
+qui reg $outcome_threat i.balanced_followup $controls i.site_ID if time_treat == 2, vce(cluster site_ID)
+boottest 1.balanced_followup, $wcb_opts
+matrix WCB_threat[1, 4] = r(p)
+
+eststo clear
+
+* (1) Immediate effects, main specification
+reg $outcome_threat i.time_treat $controls i.site_ID if followup == 0, vce(cluster site_ID)
+boottest 1.time_treat, $wcb_opts
+matrix WCB_threat[1, 1] = r(p)
+boottest 2.time_treat, $wcb_opts
+matrix WCB_threat[1, 2] = r(p)
+* T2 vs T1 WCB p-value taken from the Table A24 loop (same call, same seed)
+matrix WCB_threat[1, 3] = T2T1[`nall', 8]
+test 2.time_treat = 1.time_treat
+estadd scalar F_t2t1     = r(F)
+estadd scalar p_t2t1     = r(p)
+estadd scalar wcb_p_t1   = WCB_threat[1, 1]
+estadd scalar wcb_p_t2   = WCB_threat[1, 2]
+estadd scalar wcb_p_t2t1 = WCB_threat[1, 3]
+eststo thr_imm
+
+* (2) Persistence, T2 participants (spec of Table A10)
+reg $outcome_threat i.balanced_followup $controls i.site_ID if time_treat == 2, vce(cluster ind_ID)
+estadd scalar wcb_p_pers = WCB_threat[1, 4]
+eststo thr_pers
+
+matlist WCB_threat, format(%12.6f) title("Threat appraisal: WCB p-values")
+
+esttab thr_imm thr_pers ///
+    using "$projectdir/results/tables/TableA23_threat_appraisal.rtf", replace ///
+    se(%4.2f) b(%4.2f) star(* 0.10 ** 0.05 *** 0.01) label ///
+    keep(1.time_treat 2.time_treat 1.balanced_followup gender_female age_above34 married educ_level role_gov _cons) ///
+    stats(N r2_a F_t2t1 p_t2t1 wcb_p_t1 wcb_p_t2 wcb_p_t2t1 wcb_p_pers, fmt(0 3 2 3 3 3 3 3) ///
+        labels("Observations" "Adj. R-squared" "F-test: T2 = T1" "p-value: T2 = T1" ///
+               "WCB p-value: T1" "WCB p-value: T2" "WCB p-value: T2 = T1" "WCB p-value: 8-month follow-up")) ///
+    mtitles("Threat appraisal: immediate" "Threat appraisal: persistence (T2)") ///
+    addnotes("Notes: Column 1 uses the main specification (site fixed effects, controls, standard errors" ///
+             "clustered at site level). Column 2 uses the persistence specification of Table A10 (T2" ///
+             "participants, standard errors clustered at individual level); its WCB p-value clusters at site" ///
+             "level as in Table A20. WCB: wild cluster bootstrap (boottest; 9,999 replications, Rademacher" ///
+             "weights, seed 12345). * p < 0.10, ** p < 0.05, *** p < 0.01.")
+
+
+/*******************************************************************************
+* 9. Multiple hypothesis testing -- Benjamini-Hochberg (FDR), Table A19
+*******************************************************************************/
+
+*------------------------------------------------------------------------------*
+* Benjamini-Hochberg adjusted p-values (q-values) on WCB p-values, within
+* outcome families. Two versions:
+* 	Main (Table A19, TableA19_mht_bh_qvalues.xlsx):
+*   	Family 1: self-efficacy, outcome-efficacy, perceived costs   (3)
+*   	Family 2: empathy, imagination, approval, concern           (4)
+*   	Family 3: info_impact, info_strat                           (2)
+* 	Comparison (TableA19b_mht_bh_4outcome_family.xlsx; pre-registered family):
+*   	Family 1: threat appraisal + the 3 outcomes above            (4)
+*   	Families 2 and 3 unchanged.
+* 	q_i = min over {j in family: p_j >= p_i} of min(1, m * p_j / rank_j),
+* 	rank with ties at the largest rank (= R's p.adjust(method = "BH")).
 *------------------------------------------------------------------------------*
 
-* a. Immediate effects -- BH q-values by family
+cap program drop bh_q
+program define bh_q
+    syntax varname(numeric), FAMily(varname numeric) GENerate(name) RAW(name)
+    * raw(): min(1, m * p / rank) before the step-up monotonicity step
+    tempvar m r
+    qui gen double `m' = .
+    qui gen double `r' = .
+    qui gen double `raw' = .
+    qui gen double `generate' = .
+    local N = _N
+    forvalues i = 1/`N' {
+        if !missing(`family'[`i']) & !missing(`varlist'[`i']) {
+            qui count if `family' == `family'[`i'] & !missing(`varlist')
+            qui replace `m' = r(N) in `i'
+            qui count if `family' == `family'[`i'] & `varlist' <= `varlist'[`i'] & !missing(`varlist')
+            qui replace `r' = r(N) in `i'
+            qui replace `raw' = min(1, `varlist' * `m' / `r') in `i'
+        }
+    }
+    forvalues i = 1/`N' {
+        if !missing(`raw'[`i']) {
+            qui summarize `raw' if `family' == `family'[`i'] & `varlist' >= `varlist'[`i'] & !missing(`raw'), meanonly
+            qui replace `generate' = r(min) in `i'
+        }
+    }
+end
 
-* Re-run regressions and collect p-values for T1 and T2
-* Family 1: Risk perceptions (4 outcomes)
-local fam1 z_threat z_selfeff z_outeff z_costs
-* Family 2: Intergenerational (4 outcomes)
-local fam2 intergen_empathy_dum intergen_image_dum intergen_approval_dum intergen_concern_dum
-* Family 3: Information demand (2 outcomes)
-local fam3 info_impact_dum info_strat_dum
+local nmain : word count $outcomes
 
-* Store all p-values in a temporary dataset for BH computation
 preserve
 clear
-set obs 10
+set obs `= `nmain' + 1'
 
-gen str32 outcome = ""
-gen family = .
-gen p_t1 = .
-gen p_t2 = .
-gen p_persist = .
+gen int    order   = _n
+gen str32  outcome = ""
+gen double p_t1 = .
+gen double p_t2 = .
+gen double p_persist = .
 
-* Outcome names and family assignments
-local allout z_threat z_selfeff z_outeff z_costs intergen_empathy_dum intergen_image_dum intergen_approval_dum intergen_concern_dum info_impact_dum info_strat_dum
-local allfam 1 1 1 1 2 2 2 2 3 3
-
-forvalues j = 1/10 {
-    local v : word `j' of `allout'
-    local f : word `j' of `allfam'
-    replace outcome = "`v'" in `j'
-    replace family = `f' in `j'
+* Row 1: threat appraisal; rows 2..: main outcomes in $outcomes order
+replace outcome   = "$outcome_threat" in 1
+replace p_t1      = WCB_threat[1, 1] in 1
+replace p_t2      = WCB_threat[1, 2] in 1
+replace p_persist = WCB_threat[1, 4] in 1
+forvalues j = 1/`nmain' {
+    local v : word `j' of $outcomes
+    replace outcome   = "`v'" in `= `j' + 1'
+    replace p_t1      = WCB_immediate[`j', 2] in `= `j' + 1'
+    replace p_t2      = WCB_immediate[`j', 4] in `= `j' + 1'
+    replace p_persist = WCB_persist[`j', 2] in `= `j' + 1'
 }
 
-* Fill in p-values from WCB matrices (already computed above)
-* These are the WCB p-values (more conservative/accurate with 26 clusters)
-forvalues j = 1/10 {
-    replace p_t1 = WCB_immediate[`j', 2] in `j'
-    replace p_t2 = WCB_immediate[`j', 4] in `j'
-    replace p_persist = WCB_persist[`j', 2] in `j'
-}
+* Family assignments
+gen byte family_main = .
+replace family_main = 1 if inlist(outcome, "z_selfeff", "z_outeff", "z_costs")
+replace family_main = 2 if inlist(outcome, "intergen_empathy_dum", "intergen_image_dum", "intergen_approval_dum", "intergen_concern_dum")
+replace family_main = 3 if inlist(outcome, "info_impact_dum", "info_strat_dum")
+gen byte family_comp = family_main
+replace family_comp = 1 if outcome == "$outcome_threat"
 
-* BH procedure for each treatment arm, within each family
 foreach arm in t1 t2 persist {
-    gen bh_q_`arm' = .
-
-    forvalues f = 1/3 {
-        * Count outcomes in this family
-        qui count if family == `f'
-        local m = r(N)
-
-        * Rank p-values within family (smallest = rank 1)
-        egen rank_`arm'_`f' = rank(p_`arm') if family == `f'
-
-        * BH adjusted q-value = p * m / rank
-        * Then enforce monotonicity: starting from largest rank,
-        * q(k) = min(q(k), q(k+1))
-        replace bh_q_`arm' = min(p_`arm' * `m' / rank_`arm'_`f', 1) if family == `f'
-    }
-    drop rank_`arm'_*
+    bh_q p_`arm', family(family_main) generate(q_`arm'_main) raw(qraw_`arm'_main)
+    bh_q p_`arm', family(family_comp) generate(q_`arm'_comp) raw(qraw_`arm'_comp)
 }
 
-* Enforce monotonicity within families (step-up)
-foreach arm in t1 t2 persist {
-    forvalues f = 1/3 {
-        qui count if family == `f'
-        local m = r(N)
-        * Sort descending by p within family, carry forward minimum
-        gsort family -p_`arm'
-        by family: replace bh_q_`arm' = min(bh_q_`arm', bh_q_`arm'[_n-1]) if _n > 1 & family == `f'
-    }
+sort order
+list outcome family_main family_comp p_t1 q_t1_main q_t1_comp p_t2 q_t2_main q_t2_comp p_persist q_persist_main q_persist_comp, noobs abbreviate(14)
+
+* Full-precision CSV, both versions side by side
+format p_* q_* qraw_* %20.15f
+export delimited outcome family_main family_comp ///
+    p_t1 q_t1_main q_t1_comp p_t2 q_t2_main q_t2_comp p_persist q_persist_main q_persist_comp ///
+    qraw_t1_main qraw_t1_comp qraw_t2_main qraw_t2_comp qraw_persist_main qraw_persist_comp ///
+    using "$projectdir/results/intermediate/TableA19_bh_main_vs_4outcome_family.csv", datafmt replace
+
+* Matrix of main-version q-values (rows in $outcomes order) for the RTF table
+matrix BH_main = J(`nmain', 2, .)
+matrix colnames BH_main = "bh_q_t1" "bh_q_t2"
+forvalues j = 1/`nmain' {
+    matrix BH_main[`j', 1] = q_t1_main[`j' + 1]
+    matrix BH_main[`j', 2] = q_t2_main[`j' + 1]
 }
 
-sort family outcome
-list outcome family p_t1 bh_q_t1 p_t2 bh_q_t2 p_persist bh_q_persist, sep(4) noobs
-
-* Label and format for display
-label var outcome "Outcome"
-label var family "Family"
-label var p_t1 "WCB p (T1)"
-label var bh_q_t1 "BH q (T1)"
-label var p_t2 "WCB p (T2)"
-label var bh_q_t2 "BH q (T2)"
-label var p_persist "WCB p (Persist)"
-label var bh_q_persist "BH q (Persist)"
-
-* Format numeric variables so Excel shows decimals
-format p_t1 bh_q_t1 p_t2 bh_q_t2 p_persist bh_q_persist %7.2f
-format family %1.0f
-
-* Add readable outcome labels
+* Readable labels
 gen str40 outcome_label = ""
 replace outcome_label = "Threat appraisal" if outcome == "z_threat"
 replace outcome_label = "Self-efficacy"   if outcome == "z_selfeff"
@@ -910,129 +998,78 @@ replace outcome_label = "Approval"        if outcome == "intergen_approval_dum"
 replace outcome_label = "Concern"         if outcome == "intergen_concern_dum"
 replace outcome_label = "Info: impact"    if outcome == "info_impact_dum"
 replace outcome_label = "Info: strategy"  if outcome == "info_strat_dum"
-
-* Add family labels
-gen str25 family_label = ""
-replace family_label = "Risk perceptions"       if family == 1
-replace family_label = "Intergenerational norms" if family == 2
-replace family_label = "Information demand"      if family == 3
-
-* Add significance flags
-gen str3 sig_t1 = ""
-replace sig_t1 = "***" if bh_q_t1 < 0.01
-replace sig_t1 = "**"  if bh_q_t1 >= 0.01 & bh_q_t1 < 0.05
-replace sig_t1 = "*"   if bh_q_t1 >= 0.05 & bh_q_t1 < 0.10
-
-gen str3 sig_t2 = ""
-replace sig_t2 = "***" if bh_q_t2 < 0.01
-replace sig_t2 = "**"  if bh_q_t2 >= 0.01 & bh_q_t2 < 0.05
-replace sig_t2 = "*"   if bh_q_t2 >= 0.05 & bh_q_t2 < 0.10
-
-gen str3 sig_persist = ""
-replace sig_persist = "***" if bh_q_persist < 0.01
-replace sig_persist = "**"  if bh_q_persist >= 0.01 & bh_q_persist < 0.05
-replace sig_persist = "*"   if bh_q_persist >= 0.05 & bh_q_persist < 0.10
-
 label var outcome_label "Outcome"
-label var family_label "Family"
-label var sig_t1 "Sig (T1)"
-label var sig_t2 "Sig (T2)"
-label var sig_persist "Sig (Persist)"
 
-* Export to Excel with proper formatting
-sort family outcome
-export excel outcome_label family_label ///
-    p_t1 bh_q_t1 sig_t1 ///
-    p_t2 bh_q_t2 sig_t2 ///
-    p_persist bh_q_persist sig_persist ///
-    using "$projectdir/results/intermediate/TableA19_mht_bh_qvalues.xlsx", ///
-    firstrow(varlabels) replace
+* Export one xlsx per version, same layout as the previous Table A19 BH file
+foreach ver in main comp {
+    tempfile bhver
+    save `bhver', replace
+
+    keep if !missing(family_`ver')
+    gen family = family_`ver'
+
+    gen str32 family_label = ""
+    if "`ver'" == "main" replace family_label = "Perceived behavior control" if family == 1
+    if "`ver'" == "comp" replace family_label = "Risk perceptions"           if family == 1
+    replace family_label = "Intergenerational norms" if family == 2
+    replace family_label = "Interest in information"      if family == 3
+
+    foreach arm in t1 t2 persist {
+        gen bh_q_`arm' = q_`arm'_`ver'
+        gen str3 sig_`arm' = ""
+        replace sig_`arm' = "***" if bh_q_`arm' < 0.01
+        replace sig_`arm' = "**"  if bh_q_`arm' >= 0.01 & bh_q_`arm' < 0.05
+        replace sig_`arm' = "*"   if bh_q_`arm' >= 0.05 & bh_q_`arm' < 0.10
+    }
+
+    label var family_label "Family"
+    label var p_t1 "WCB p (T1)"
+    label var bh_q_t1 "BH q (T1)"
+    label var p_t2 "WCB p (T2)"
+    label var bh_q_t2 "BH q (T2)"
+    label var p_persist "WCB p (Persist)"
+    label var bh_q_persist "BH q (Persist)"
+    label var sig_t1 "Sig (T1)"
+    label var sig_t2 "Sig (T2)"
+    label var sig_persist "Sig (Persist)"
+    format p_t1 bh_q_t1 p_t2 bh_q_t2 p_persist bh_q_persist %7.2f
+
+    if "`ver'" == "main" local bhfile "TableA19_mht_bh_qvalues.xlsx"
+    if "`ver'" == "comp" local bhfile "TableA19b_mht_bh_4outcome_family.xlsx"
+
+    sort family order
+    export excel outcome_label family_label ///
+        p_t1 bh_q_t1 sig_t1 ///
+        p_t2 bh_q_t2 sig_t2 ///
+        p_persist bh_q_persist sig_persist ///
+        using "$projectdir/results/intermediate/`bhfile'", ///
+        firstrow(varlabels) replace
+
+    use `bhver', clear
+}
 
 restore
 
+matlist BH_main, format(%12.6f) title("BH q-values, main families (Table A19)")
 
-* b. Add BH q-values to WCB immediate effects table
-
-* Re-run with q-values added as estadd scalars
+* Table A19 RTF: WCB p-values and main-version BH q-values
 eststo clear
-local i = 0
-local allfam 1 1 1 1 2 2 2 2 3 3
-
-* First, compute BH q-values in matrices
-* We need family sizes: fam1=4, fam2=4, fam3=2
-local fam_size_1 = 4
-local fam_size_2 = 4
-local fam_size_3 = 2
-
-* Create matrices for ranks and q-values
-matrix BH_T1 = J(10, 3, .)
-matrix BH_T2 = J(10, 3, .)
-matrix colnames BH_T1 = "p_value" "rank" "bh_q"
-matrix colnames BH_T2 = "p_value" "rank" "bh_q"
-
-forvalues j = 1/10 {
-    matrix BH_T1[`j', 1] = WCB_immediate[`j', 2]
-    matrix BH_T2[`j', 1] = WCB_immediate[`j', 4]
-}
-
-* Rank within families and compute q = p * m / rank
-* Family 1: rows 1-4, Family 2: rows 5-8, Family 3: rows 9-10
-foreach arm in T1 T2 {
-    * Family 1
-    local fam_rows 1 2 3 4
-    local m = 4
-    * Simple bubble sort for ranking within family
-    forvalues j = 1/4 {
-        local rank = 0
-        forvalues k = 1/4 {
-            if BH_`arm'[`k', 1] <= BH_`arm'[`j', 1] {
-                local rank = `rank' + 1
-            }
-        }
-        matrix BH_`arm'[`j', 2] = `rank'
-        matrix BH_`arm'[`j', 3] = min(BH_`arm'[`j', 1] * `m' / `rank', 1)
-    }
-
-    * Family 2
-    local m = 4
-    forvalues j = 5/8 {
-        local rank = 0
-        forvalues k = 5/8 {
-            if BH_`arm'[`k', 1] <= BH_`arm'[`j', 1] {
-                local rank = `rank' + 1
-            }
-        }
-        matrix BH_`arm'[`j', 2] = `rank'
-        matrix BH_`arm'[`j', 3] = min(BH_`arm'[`j', 1] * `m' / `rank', 1)
-    }
-
-    * Family 3
-    local m = 2
-    forvalues j = 9/10 {
-        local rank = 0
-        forvalues k = 9/10 {
-            if BH_`arm'[`k', 1] <= BH_`arm'[`j', 1] {
-                local rank = `rank' + 1
-            }
-        }
-        matrix BH_`arm'[`j', 2] = `rank'
-        matrix BH_`arm'[`j', 3] = min(BH_`arm'[`j', 1] * `m' / `rank', 1)
-    }
-}
-
-* Now store regressions with WCB p-values AND BH q-values
 local i = 0
 foreach v of varlist $outcomes {
     local ++i
-    reg `v' i.time_treat $controls i.site_ID if followup==0, vce(cluster site_ID)
+    qui reg `v' i.time_treat $controls i.site_ID if followup==0, vce(cluster site_ID)
     estadd scalar wcb_p_t1 = WCB_immediate[`i', 2]
     estadd scalar wcb_p_t2 = WCB_immediate[`i', 4]
-    estadd scalar bh_q_t1 = BH_T1[`i', 3]
-    estadd scalar bh_q_t2 = BH_T2[`i', 3]
+    estadd scalar bh_q_t1 = BH_main[`i', 1]
+    estadd scalar bh_q_t2 = BH_main[`i', 2]
     eststo wcb`i'
 }
 
-esttab wcb1 wcb2 wcb3 wcb4 wcb5 wcb6 wcb7 wcb8 wcb9 wcb10 ///
+local wcbmodels
+forvalues j = 1/`nmain' {
+    local wcbmodels `wcbmodels' wcb`j'
+}
+esttab `wcbmodels' ///
     using "$projectdir/results/tables/TableA19_wcb_immediate.rtf", replace ///
     se(%4.2f) b(%4.2f) star(* 0.10 ** 0.05 *** 0.01) label ///
     keep(1.time_treat 2.time_treat) ///
@@ -1041,12 +1078,171 @@ esttab wcb1 wcb2 wcb3 wcb4 wcb5 wcb6 wcb7 wcb8 wcb9 wcb10 ///
                "WCB p-value: T2" "BH q-value: T2" ///
                "Observations" "Adj. R-squared")) ///
     addnotes("Notes: Wild cluster bootstrap p-values (9,999 reps) and Benjamini-Hochberg" ///
-             "q-values correcting for MHT within outcome families (risk perceptions [4]," ///
-             "intergenerational concerns [4], information demand [2]).") ///
-    mtitles("Severity" "Self-eff" "Out-eff" "Costs" "Empathy" "Imagination" "Approval" "Concern" "Info Impact" "Info Strat")
+             "q-values correcting for MHT within outcome families (perceived behavior control [3]," ///
+             "intergenerational concerns [4], interest in information [2]).") ///
+    mtitles($mt_short)
 
 
+*------------------------------------------------------------------------------*
+* Table A25
+* Equivalence bounds and minimum detectable effects (all outcomes)
+* 	For each estimate: 90% CI; the one-sided equivalence bound in the
+* 	hypothesized direction (H1-H3: increase for all outcomes except perceived
+* 	costs, hypothesized to fall), i.e. the largest effect in that direction
+* 	not ruled out by a one-sided t-test at the 5% level (upper end of the 90%
+* 	CI; lower end for costs); and the minimum detectable effect at 80% power
+* 	and 5% two-sided size, (t(0.975, df) + t(0.80, df)) * SE.
+* 	Models: main specification of Table A9 (with controls) for T1 and T2;
+* 	follow-up change for the T2 panel as in Table A10.
+* 	Added 2026-10-08 (referee point on power; decisions.md).
+*------------------------------------------------------------------------------*
+local nmain : word count $outcomes
+local nrow = 3 * `nmain'
+matrix EQB = J(`nrow', 7, .)
+matrix colnames EQB = b se df ci90_lo ci90_hi eq_bound mde
+local rn ""
+local i = 0
+foreach arm in T1 T2 FU {
+    foreach v of global outcomes {
+        local ++i
+        if "`arm'" == "FU" {
+            qui reg `v' i.balanced_followup $controls i.site_ID if time_treat == 2, vce(cluster ind_ID)
+            local c "1.balanced_followup"
+        }
+        else {
+            qui reg `v' i.time_treat $controls i.site_ID if followup == 0, vce(cluster site_ID)
+            local c = cond("`arm'" == "T1", "1.time_treat", "2.time_treat")
+        }
+        local b   = _b[`c']
+        local se  = _se[`c']
+        local df  = e(df_r)
+        local t90 = invttail(`df', 0.05)
+        matrix EQB[`i', 1] = `b'
+        matrix EQB[`i', 2] = `se'
+        matrix EQB[`i', 3] = `df'
+        matrix EQB[`i', 4] = `b' - `t90' * `se'
+        matrix EQB[`i', 5] = `b' + `t90' * `se'
+        matrix EQB[`i', 6] = cond("`v'" == "z_costs", `b' - `t90' * `se', `b' + `t90' * `se')
+        matrix EQB[`i', 7] = (invttail(`df', 0.025) + invttail(`df', 0.20)) * `se'
+        local rn `rn' `arm':`v'
+    }
+}
+matrix rownames EQB = `rn'
+matlist EQB, format(%12.6f) title("Equivalence bounds and MDE (Table A25)")
+
+* Full-precision CSV
+preserve
+    clear
+    svmat double EQB, names(col)
+    gen str3 arm = ""
+    gen str32 outcome = ""
+    local k = 0
+    foreach arm in T1 T2 FU {
+        foreach v of global outcomes {
+            local ++k
+            qui replace arm = "`arm'" in `k'
+            qui replace outcome = "`v'" in `k'
+        }
+    }
+    gen str4 direction = cond(outcome == "z_costs", "down", "up")
+    order arm outcome direction b se df ci90_lo ci90_hi eq_bound mde
+    format b se ci90_lo ci90_hi eq_bound mde %20.15f
+    format df %3.0f
+    export delimited using "$projectdir/results/tables/TableA25_equivalence_mde.csv", datafmt replace
+restore
+
+esttab matrix(EQB, fmt(%4.2f %4.2f %3.0f %4.2f %4.2f %4.2f %4.2f)) ///
+    using "$projectdir/results/tables/TableA25_equivalence_mde.rtf", replace ///
+    title("Equivalence bounds and minimum detectable effects") ///
+    mlabels(none) ///
+    collabels("Estimate" "SE" "df" "90% CI low" "90% CI high" "Equivalence bound" "MDE") ///
+    eqlabels("After the game (T1) vs Baseline" "After all components (T2) vs Baseline" ///
+             "Follow-up vs end of intervention day (T2 panel)") ///
+    varlabels(z_selfeff "Self-efficacy" z_outeff "Outcome-efficacy" z_costs "Perceived Costs" ///
+              intergen_empathy_dum "Empathy toward future generation" ///
+              intergen_image_dum "Imagination of future generations" ///
+              intergen_approval_dum "Care about today's & future's social approval" ///
+              intergen_concern_dum "Consideration of immediate & future concerns" ///
+              info_impact_dum "Interest in information about climate impacts" ///
+              info_strat_dum "Interest in information about adaptation strategies") ///
+    addnotes("Notes: Estimates and SEs from the main specification (Table A9, with controls; site" ///
+             "clusters) and the follow-up specification (Table A10; participant clusters). Indices in SD," ///
+             "binary outcomes as proportions. Equivalence bound: largest effect in the hypothesized" ///
+             "direction not rejected by a one-sided t-test at the 5% level (upper end of the 90% CI;" ///
+             "lower end for perceived costs, hypothesized to fall). MDE: minimum detectable effect at" ///
+             "80% power and 5% two-sided size, (t(0.975, df) + t(0.80, df)) x SE.")
+
+display "TABLE_A25_DONE"
+
+
+/*******************************************************************************
+* Robustness: coding of the two intergenerational norm items (added 2026-12-09)
+*   Main coding (01_clean.do): 1 = midpoint ("both"), 0 = future-oriented (4-5),
+*   present-oriented answers (1-2) left missing. Alternative: 1-2 coded 0, so
+*   every non-missing answer stays in the sample. One alternative only, decided
+*   before estimation (see decisions.md, 2026-12-09); reported whatever it shows.
+*   Specification identical to Table A9 (controls, site FE, site clusters) and
+*   Table A19 (WCB p-values).
+*******************************************************************************/
+
+use "$projectdir/processed/survey_explearning.dta", clear
+keep if followup == 0
+
+foreach v in approval concern {
+    gen intergen_`v'_alt = (intergen_`v' == 3) if !missing(intergen_`v')
+    count if inlist(intergen_`v', 1, 2)
+    display "Norm item `v': answers 1-2 recoded from missing to 0: " r(N)
+}
+
+matrix NC = J(4, 8, .)
+matrix colnames NC = b_T1 se_T1 wcbp_T1 b_T2 se_T2 wcbp_T2 N mean_base
+local r = 0
+foreach v in approval concern {
+    foreach cod in dum alt {
+        local ++r
+        qui reg intergen_`v'_`cod' i.time_treat $controls i.site_ID, vce(cluster site_ID)
+        matrix NC[`r', 1] = _b[1.time_treat]
+        matrix NC[`r', 2] = _se[1.time_treat]
+        matrix NC[`r', 4] = _b[2.time_treat]
+        matrix NC[`r', 5] = _se[2.time_treat]
+        matrix NC[`r', 7] = e(N)
+        qui boottest 1.time_treat, $wcb_opts nograph
+        matrix NC[`r', 3] = r(p)
+        qui reg intergen_`v'_`cod' i.time_treat $controls i.site_ID, vce(cluster site_ID)
+        qui boottest 2.time_treat, $wcb_opts nograph
+        matrix NC[`r', 6] = r(p)
+        qui sum intergen_`v'_`cod' if time_treat == 0 & e(sample)
+        matrix NC[`r', 8] = r(mean)
+    }
+}
+matrix rownames NC = approval:main approval:alt concern:main concern:alt
+matlist NC, format(%12.6f) title("Norm coding robustness")
+
+preserve
+    clear
+    svmat double NC, names(col)
+    gen str8 outcome = cond(_n <= 2, "approval", "concern")
+    gen str4 coding  = cond(mod(_n, 2) == 1, "main", "alt")
+    order outcome coding
+    format b_* se_* wcbp_* mean_base %20.15f
+    export delimited using "$projectdir/results/tables/TableA26_norm_coding.csv", datafmt replace
+restore
+
+esttab matrix(NC, fmt(%4.2f %4.2f %4.3f %4.2f %4.2f %4.3f %3.0f %4.2f)) ///
+    using "$projectdir/results/tables/TableA26_norm_coding.rtf", replace ///
+    title("Intergenerational norm items: alternative coding of present-oriented answers") ///
+    mlabels(none) ///
+    collabels("T1" "SE" "WCB p" "T2" "SE" "WCB p" "N" "Baseline mean") ///
+    eqlabels("Care about today's & future's social approval" ///
+             "Consideration of immediate & future concerns") ///
+    varlabels(main "Main coding (1-2 missing)" alt "Alternative (1-2 coded 0)") ///
+    addnotes("Notes: Main specification of Table A9 (controls, site fixed effects, standard errors" ///
+             "clustered at site level, 26 clusters). Outcome = 1 if the respondent answers the" ///
+             "midpoint (present and future generations equally), 0 if future-oriented (4-5). Main" ///
+             "coding leaves present-oriented answers (1-2) missing; the alternative codes them 0." ///
+             "WCB p: wild cluster bootstrap, 9,999 replications. Binary outcomes as proportions.")
+
+display "TABLE_NORM_CODING_DONE"
 
 
 clear all
-

@@ -16,9 +16,14 @@ set more off
 use "$projectdir/data/survey_outcome.dta", clear
 append using "$projectdir/data/survey_followup.dta"
 
-* NOTE: force option resolves string/numeric type mismatches between outcome
-* and general survey files (e.g., gender_female, age, educ_level stored as
-* string in one file and numeric in another). See string-to-numeric recoding below.
+* NOTE: the general survey (one row per participant, answered once before the
+* intervention) is merged onto every wave of a participant. Its variables
+* (background characteristics, adaptation effort adapt_effort_*, food
+* insecurity) are therefore identical on the intervention-day and follow-up
+* rows; they were not re-measured at follow-up. Apart from the merge keys
+* site_ID and player_ID, no variable exists in both the outcome/follow-up files
+* and the general survey (checked 2026-10-08), so -force- cannot overwrite or
+* blank any values; it is kept only as a guard against key type mismatches.
 merge m:1 site_ID player_ID using ///
     "$projectdir/data/survey_general.dta", force
 	

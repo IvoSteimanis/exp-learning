@@ -1,0 +1,135 @@
+% fig_study_design.tex -- Figure 1: experimental design and survey timing
+% Replaces drafts/Material/study_design_figure1.pptx (EE submission version).
+%
+% Build (from this folder):
+%   xelatex fig_study_design.tex
+%   pdftoppm -png -r 600 -singlefile fig_study_design.pdf ../../results/figures/fig_study_design
+%   then delete fig_study_design.pdf/.aux/.log (PNG only is kept)
+% Output width: <= 6.5 in (double column) at 600 dpi.
+%
+% Numbers (verified 6 Oct 2026 against scripts/logs/2026.10.06-12.33.13.log.txt,
+% tab time_treat: Before 179 = 97 + 82, After Game 177 = 95 + 82,
+% After Workshop 182 = 98 + 84 person-wave rows):
+%   N = 520 participants in 26 communities; 290 surveyed, 230 not surveyed
+%   Baseline n = 97, T1 n = 95, T2 n = 98; follow-up reached 82 / 82 / 84 (248)
+% Sample sizes (N = 520, 26 communities, 290 surveyed, 230 not surveyed) and the
+% meditation variation (14 of 26 sites) are stated in the figure note, not drawn.
+
+\documentclass[border=2pt]{standalone}
+\usepackage{fontspec}
+\setmainfont{Arial}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+
+% Okabe-Ito
+\definecolor{oiBlue}{HTML}{0072B2}
+\definecolor{oiVerm}{HTML}{D55E00}
+\definecolor{inkDark}{HTML}{222222}
+\definecolor{inkMid}{HTML}{6B6B6B}
+\definecolor{after}{HTML}{CFDCE8}   % components received after the survey
+
+\begin{document}
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  font=\fontsize{8.5}{10}\selectfont,
+  comp/.style={draw=white, line width=1pt, fill=oiBlue, text=white,
+               minimum height=0.78cm, inner sep=1.5pt, align=center,
+               font=\fontsize{8}{9.2}\selectfont\bfseries},
+  rowlab/.style={anchor=east, align=right, text=inkDark},
+  before/.style={fill=oiBlue, draw=none},
+  afterb/.style={fill=after, draw=none},
+  survey/.style={circle, fill=oiVerm, draw=white, line width=0.9pt, minimum size=9pt, inner sep=0pt},
+  fup/.style={circle, fill=white, draw=oiVerm, line width=1.3pt, minimum size=8pt, inner sep=0pt},
+  guide/.style={draw=inkMid!45, line width=0.4pt, dash pattern=on 1.5pt off 1.5pt},
+  tod/.style={text=inkMid, font=\fontsize{7.5}{9}\selectfont\itshape},
+  head/.style={anchor=south, text=inkMid, font=\fontsize{8}{9}\selectfont\bfseries},
+]
+
+% ---------------------------------------------------------------- geometry
+% component boundaries on the intervention-day axis
+\def\gA{1.20}   % game starts
+\def\gB{4.20}   % game ends
+\def\dA{4.80}   % debriefing starts
+\def\dB{6.80}   % debriefing ends = visioning starts
+\def\vB{9.90}   % visioning ends
+% survey positions
+\def\sBase{0.60}
+\def\sTone{4.50}
+\def\sTtwo{10.40}
+\def\sFup{12.25}
+% break mark on the links to the follow-up
+\def\brA{11.05}
+\def\brB{11.35}
+% rows
+\def\yB{-1.05}
+\def\yOne{-1.85}
+\def\yTwo{-2.65}
+\def\bh{0.13}   % half height of exposure bars
+
+% ---------------------------------------------------------------- components (header)
+\node[comp, minimum width={(\gB-\gA)*1cm}, anchor=south west] at (\gA,0) {Experiential\\learning game};
+\node[comp, minimum width={(\dB-\dA)*1cm}, anchor=south west] at (\dA,0) {Structured\\debriefing};
+\node[comp, minimum width={(\vB-\dB)*1cm}, anchor=south west] at (\dB,0) {Visioning\\workshop};
+
+\node[head] at ({(\gA+\vB)/2},0.86) {Intervention day};
+\node[head] at (\sFup,0.86) {8 months later};
+
+% guides at component boundaries
+\foreach \x in {\gA,\gB,\dA,\vB}
+  \draw[guide] (\x,0) -- (\x,{\yTwo-0.45});
+
+% ---------------------------------------------------------------- rows
+% exposure bar from #1 to #2 at row #3 with style #4
+\newcommand{\expbar}[4]{\path[#4] (#1,{#3-\bh}) rectangle (#2,{#3+\bh});}
+
+% Baseline: everything after the survey
+\expbar{\gA}{\gB}{\yB}{afterb}\expbar{\dA}{\dB}{\yB}{afterb}\expbar{\dB}{\vB}{\yB}{afterb}
+% T1: game before, rest after
+\expbar{\gA}{\gB}{\yOne}{before}\expbar{\dA}{\dB}{\yOne}{afterb}\expbar{\dB}{\vB}{\yOne}{afterb}
+% T2: everything before
+\expbar{\gA}{\gB}{\yTwo}{before}\expbar{\dA}{\dB}{\yTwo}{before}\expbar{\dB}{\vB}{\yTwo}{before}
+
+% links to the follow-up, with a break mark
+\foreach \y in {\yB,\yOne,\yTwo}{
+  \draw[inkMid!60, line width=0.6pt] (\vB+0.05,\y) -- (\brA,\y);
+  \draw[inkMid!60, line width=0.6pt] (\brB,\y) -- (\sFup,\y);
+  \draw[inkMid!80, line width=0.6pt] (\brA-0.03,\y-0.13) -- (\brA+0.07,\y+0.13);
+  \draw[inkMid!80, line width=0.6pt] (\brB-0.07,\y-0.13) -- (\brB+0.03,\y+0.13);
+}
+
+% row labels
+\node[rowlab] at (-0.15,\yB)   {\textbf{Baseline} \textcolor{inkMid}{(n = 97)}};
+\node[rowlab] at (-0.15,\yOne) {\textbf{T1} \textcolor{inkMid}{(n = 95)}};
+\node[rowlab] at (-0.15,\yTwo) {\textbf{T2} \textcolor{inkMid}{(n = 98)}};
+
+% survey markers on the intervention day
+\node[survey] at (\sBase,\yB) {};
+\node[survey] at (\sTone,\yOne) {};
+\node[survey] at (\sTtwo,\yTwo) {};
+
+% follow-up markers and reached n
+\foreach \y/\n in {\yB/82,\yOne/82,\yTwo/84}{
+  \node[fup] at (\sFup,\y) {};
+  \node[anchor=west, text=inkDark] at (\sFup+0.18,\y) {n = \n};
+}
+
+% ---------------------------------------------------------------- time of day
+\def\yT{-3.25}
+\node[tod] at (\sBase,\yT) {morning};
+\node[tod] at (\sTone,\yT) {midday};
+\node[tod] at (\sTtwo,\yT) {evening};
+\node[tod] at (\sFup,\yT)  {phone survey};
+
+% ---------------------------------------------------------------- legend
+\def\yL{-3.95}
+\path[before] (-2.80,{\yL-\bh}) rectangle (-2.25,{\yL+\bh});
+\node[anchor=west] at (-2.18,\yL) {Received before survey};
+\path[afterb] (1.30,{\yL-\bh}) rectangle (1.85,{\yL+\bh});
+\node[anchor=west] at (1.92,\yL) {Received after survey};
+\node[survey] at (5.45,\yL) {};
+\node[anchor=west] at (5.62,\yL) {Survey on intervention day};
+\node[fup] at (9.55,\yL) {};
+\node[anchor=west] at (9.72,\yL) {Follow-up survey};
+
+\end{tikzpicture}
+\end{document}
