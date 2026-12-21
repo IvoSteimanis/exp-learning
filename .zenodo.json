@@ -1,0 +1,15 @@
+{
+  "title": "Can experiential learning strengthen self-efficacy for locally led climate action? Evidence from rural Namibia",
+  "upload_type": "software",
+  "version": "v2.0",
+  "description": "Data and code to replicate all script-generated tables and figures in the paper and its appendix. The study is a lab-in-the-field experiment with 290 villagers in 26 villages in the Zambezi region of northern Namibia. It examines whether an experiential learning game and a participatory workshop strengthen self-efficacy, intergenerational norms and interest in information for locally led climate action. Version 2.0 accompanies the submission to Sustainable Development (December 2026); village names were removed from the data.",
+  "creators": [
+    {"name": "Auch, Franziska", "affiliation": "University of Stuttgart"},
+    {"name": "Falk, Thomas", "affiliation": "International Food Policy Research Institute"},
+    {"name": "Steimanis, Ivo", "affiliation": "University of Marburg"},
+    {"name": "Mbidzo, Meed", "affiliation": "Namibia University of Science and Technology"},
+    {"name": "Vollan, Björn", "affiliation": "University of Marburg"}
+  ],
+  "license": "cc-by-4.0",
+  "keywords": ["Climate Action", "Experiential Learning", "Self-Efficacy", "Intergenerational Trade-Offs", "Economic Games", "Climate Change"]
+}

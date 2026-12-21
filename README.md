@@ -1,8 +1,8 @@
 # Replication Package
 
-## Can experiential learning support behavioral drivers of locally led climate action? Evidence from rural Namibia
+## Can experiential learning strengthen self-efficacy for locally led climate action? Evidence from rural Namibia
 
-*Preliminary title of the manuscript under submission; the title may change before publication.*
+*Title of the manuscript as submitted to Sustainable Development (December 2026); the title may change before publication.*
 
 **Authors**: Franziska Auch<sup>1</sup>, Thomas Falk<sup>2,+</sup>, Ivo Steimanis<sup>3</sup>, Meed Mbidzo<sup>4</sup>, Bjorn Vollan<sup>3,+</sup>
 
@@ -12,7 +12,7 @@
 <sup>4</sup> Department of Natural Resources Sciences, School of Agriculture and Natural Resources Sciences, Namibia University of Science and Technology, Windhoek Private Bag 13388, Namibia
 <sup>+</sup> Corresponding author
 
-**Keywords**: Climate Adaptation; Experiential Learning; Behavioral Control; Future Visioning; Namibia
+**Keywords**: Climate Action; Experiential Learning; Self-Efficacy; Intergenerational Trade-Offs; Economic Games; Climate Change
 
 [![DOI](https://zenodo.org/badge/1197480372.svg)](https://doi.org/10.5281/zenodo.19355757)
 
